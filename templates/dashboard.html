@@ -1,0 +1,397 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hospital Bed Allocation — Sick Bay</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: '#0f766e',
+            accent: '#06b6d4'
+          }
+        }
+      }
+    }
+  </script>
+  <style>html,body { height: 100%; } .glass { background: rgba(255,255,255,0.6); backdrop-filter: blur(6px); }</style>
+</head>
+<body class="bg-gradient-to-br from-slate-50 to-slate-100 min-h-screen font-sans">
+  <div id="app" class="max-w-7xl mx-auto p-6">
+    <header class="flex items-center justify-between mb-6">
+      <div class="flex items-center gap-4">
+        <div class="w-12 h-12 rounded-xl bg-primary flex items-center justify-center text-white font-bold shadow">ABU</div>
+        <div>
+          <h1 class="text-2xl font-semibold">Sick Bay — Bed Allocation Dashboard</h1>
+          <p class="text-sm text-slate-500">Design & Implementation of Hospital Bed Allocation System</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-3">
+        <div class="text-sm text-slate-600">{{ request.user.get_username }}</div>
+        <form method="post" action="{% url 'logout' %}">
+          {% csrf_token %}
+          <button class="px-3 py-2 bg-white border rounded-md shadow-sm">Logout</button>
+        </form>
+      </div>
+    </header>
+
+    <main class="grid grid-cols-12 gap-6">
+      <section class="col-span-12 md:col-span-4">
+        <div class="space-y-4">
+          <div class="p-4 rounded-2xl glass shadow-sm">
+            <div class="flex items-center justify-between">
+              <div>
+                <h2 class="text-lg font-semibold">Overview</h2>
+                <p class="text-sm text-slate-500">Real-time bed occupancy & quick actions</p>
+              </div>
+              <div class="text-right">
+                <div id="totalBeds" class="text-2xl font-bold">--</div>
+                <div class="text-sm text-slate-500">Total beds</div>
+              </div>
+            </div>
+
+            <div class="mt-4 grid grid-cols-3 gap-3">
+              <div class="p-3 rounded-lg bg-white text-center shadow">
+                <div class="text-xs text-slate-500">Available</div>
+                <div id="availableBeds" class="text-xl font-semibold text-green-600">--</div>
+              </div>
+              <div class="p-3 rounded-lg bg-white text-center shadow">
+                <div class="text-xs text-slate-500">Occupied</div>
+                <div id="occupiedBeds" class="text-xl font-semibold text-red-600">--</div>
+              </div>
+              <div class="p-3 rounded-lg bg-white text-center shadow">
+                <div class="text-xs text-slate-500">Reserved</div>
+                <div id="reservedBeds" class="text-xl font-semibold text-amber-600">--</div>
+              </div>
+            </div>
+
+            <div class="mt-4 flex gap-2">
+              <button id="admitBtn" class="flex-1 px-4 py-2 rounded-lg bg-primary text-white font-medium hover:opacity-95">Admit Patient</button>
+              <button id="allocBtn" class="flex-1 px-4 py-2 rounded-lg border border-slate-200 bg-white font-medium">Allocate Bed</button>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-2xl glass shadow-sm">
+            <h3 class="text-sm font-semibold mb-2">Filters</h3>
+            <div class="space-y-2">
+              <select id="wardFilter" class="w-full rounded-md border px-3 py-2 bg-white">
+                <option value="all">All wards</option>
+              </select>
+              <input id="searchPatient" type="search" placeholder="Search patient or bed" class="w-full rounded-md border px-3 py-2 bg-white" />
+            </div>
+          </div>
+
+          <div class="p-4 rounded-2xl glass shadow-sm">
+            <h3 class="text-sm font-semibold mb-3">Ward occupancy</h3>
+            <ul id="wardList" class="space-y-3 text-sm text-slate-700"></ul>
+          </div>
+        </div>
+      </section>
+
+      <section class="col-span-12 md:col-span-8">
+        <div class="space-y-4">
+          <div class="p-4 rounded-2xl bg-white shadow">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-lg font-semibold">Bed Map</h2>
+              <div class="text-sm text-slate-500">Click a bed to view details / allocate</div>
+            </div>
+
+            <div id="bedMap" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3"></div>
+          </div>
+
+          <div id="detailPanel" class="p-4 rounded-2xl glass shadow-sm hidden">
+            <div class="flex items-start gap-4">
+              <div class="w-20 h-20 rounded-lg bg-slate-100 flex items-center justify-center text-slate-600">Patient</div>
+              <div class="flex-1">
+                <div class="flex items-center justify-between">
+                  <div>
+                    <h3 id="detailName" class="text-lg font-semibold">—</h3>
+                    <div id="detailBed" class="text-sm text-slate-500">Bed —</div>
+                  </div>
+                  <div class="flex gap-2">
+                    <button id="dischargeBtn" class="px-3 py-2 rounded-md bg-red-600 text-white">Discharge</button>
+                    <button id="transferBtn" class="px-3 py-2 rounded-md border">Transfer</button>
+                  </div>
+                </div>
+
+                <div class="mt-3 grid grid-cols-2 gap-3 text-sm text-slate-700">
+                  <div><span class="font-semibold">Age:</span> <span id="detailAge">—</span></div>
+                  <div><span class="font-semibold">Gender:</span> <span id="detailGender">—</span></div>
+                  <div><span class="font-semibold">Admitted:</span> <span id="detailAdmit">—</span></div>
+                  <div><span class="font-semibold">Diagnosis:</span> <span id="detailDiagnosis">—</span></div>
+                </div>
+
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Admit modal -->
+  <div id="modalRoot" class="fixed inset-0 hidden items-center justify-center z-50">
+    <div class="absolute inset-0 bg-black/40"></div>
+    <div class="relative w-full max-w-2xl p-6">
+      <div class="bg-white rounded-2xl shadow p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-lg font-semibold">Admit Patient</h3>
+          <button id="closeModal" class="text-slate-500">✕</button>
+        </div>
+
+        <form id="admitForm" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {% csrf_token %}
+          <input required name="name" placeholder="Full name" class="col-span-2 rounded-md border px-3 py-2" />
+          <input required name="age" type="number" placeholder="Age" class="rounded-md border px-3 py-2" />
+          <select required name="gender" class="rounded-md border px-3 py-2">
+            <option value="male">Male</option>
+            <option value="female">Female</option>
+            <option value="other">Other</option>
+          </select>
+          <select required name="ward" class="rounded-md border px-3 py-2">
+            <option value="male">Male Ward</option>
+            <option value="female">Female Ward</option>
+            <option value="icu">ICU</option>
+            <option value="pediatrics">Pediatrics</option>
+          </select>
+          <input name="diagnosis" placeholder="Diagnosis / Notes" class="col-span-2 rounded-md border px-3 py-2" />
+
+          <div class="col-span-2 flex gap-2 justify-end">
+            <button type="button" id="saveAdmit" class="px-4 py-2 rounded-lg bg-primary text-white">Save & Allocate</button>
+            <button type="button" id="cancelAdmit" class="px-4 py-2 rounded-lg border">Cancel</button>
+          </div>
+        </form>
+
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed right-6 bottom-6 hidden bg-white shadow rounded-lg p-3 text-sm"></div>
+
+  <!-- Injected data -->
+  <script id="beds-data" type="application/json">{{ beds_json|safe }}</script>
+  <script id="wards-data" type="application/json">{{ wards_json|safe }}</script>
+
+  <script>
+    // parse server data
+    const beds = JSON.parse(document.getElementById('beds-data').textContent || "[]");
+    const wards = JSON.parse(document.getElementById('wards-data').textContent || "[]");
+
+    // --- DOM refs ---
+    const totalBedsEl = document.getElementById('totalBeds');
+    const availableEl = document.getElementById('availableBeds');
+    const occupiedEl = document.getElementById('occupiedBeds');
+    const reservedEl = document.getElementById('reservedBeds');
+    const bedMapEl = document.getElementById('bedMap');
+    const wardListEl = document.getElementById('wardList');
+    const detailPanel = document.getElementById('detailPanel');
+
+    const modalRoot = document.getElementById('modalRoot');
+    const admitBtn = document.getElementById('admitBtn');
+    const closeModal = document.getElementById('closeModal');
+    const saveAdmit = document.getElementById('saveAdmit');
+    const cancelAdmit = document.getElementById('cancelAdmit');
+    const admitForm = document.getElementById('admitForm');
+
+    let selectedBedId = null;
+
+    function renderSummary() {
+      totalBedsEl.textContent = beds.length;
+      const available = beds.filter(b => b.state === 'available').length;
+      const occupied = beds.filter(b => b.state === 'occupied').length;
+      const reserved = beds.filter(b => b.state === 'reserved').length;
+      availableEl.textContent = available;
+      occupiedEl.textContent = occupied;
+      reservedEl.textContent = reserved;
+
+      wardListEl.innerHTML = '';
+      wards.forEach(w => {
+        const count = beds.filter(b => b.ward === w.id && b.state === 'occupied').length;
+        const total = beds.filter(b => b.ward === w.id).length;
+        const li = document.createElement('li');
+        li.className = 'flex items-center justify-between';
+        li.innerHTML = `<div><div class="font-medium">${w.name}</div><div class="text-xs text-slate-500">${count}/${total} occupied</div></div>`;
+        wardListEl.appendChild(li);
+      })
+    }
+
+    function bedTile(b) {
+      const wrap = document.createElement('button');
+      wrap.className = 'text-left p-3 rounded-lg shadow flex flex-col gap-2 hover:shadow-md transition';
+      wrap.setAttribute('data-bed', b.id);
+
+      const stateClasses = {
+        available: 'bg-green-50 border border-green-100',
+        occupied: 'bg-red-50 border border-red-100',
+        reserved: 'bg-amber-50 border border-amber-100'
+      };
+      wrap.className += ' ' + (stateClasses[b.state]||'bg-white');
+
+      const title = document.createElement('div');
+      title.className = 'flex items-center justify-between';
+      title.innerHTML = `<div class="font-semibold">${b.id}</div><div class="text-xs text-slate-500">${b.ward.toUpperCase()}</div>`;
+
+      const body = document.createElement('div');
+      body.className = 'text-sm text-slate-600';
+      body.innerHTML = b.state === 'occupied' ? `${b.patient.name} · ${b.patient.age}y` : `<span class="italic">${b.state}</span>`;
+
+      wrap.appendChild(title);
+      wrap.appendChild(body);
+
+      wrap.addEventListener('click', () => onBedClick(b.id));
+
+      return wrap;
+    }
+
+    function renderBedMap(filterWard='all') {
+      bedMapEl.innerHTML = '';
+      const filtered = beds.filter(b => filterWard === 'all' ? true : b.ward === filterWard);
+      filtered.forEach(b => bedMapEl.appendChild(bedTile(b)));
+    }
+
+    function onBedClick(bid) {
+      const b = beds.find(x => x.id === bid);
+      selectedBedId = bid;
+      document.getElementById('detailName').textContent = b.patient ? b.patient.name : '—';
+      document.getElementById('detailBed').textContent = `Bed ${b.id} (${b.ward})`;
+      document.getElementById('detailAge').textContent = b.patient ? b.patient.age+' years' : '—';
+      document.getElementById('detailGender').textContent = b.patient ? b.patient.gender : '—';
+      document.getElementById('detailAdmit').textContent = b.patient ? b.patient.admitted : '—';
+      document.getElementById('detailDiagnosis').textContent = b.patient ? b.patient.diagnosis : '—';
+      detailPanel.classList.remove('hidden');
+
+      if (b.state === 'available') {
+        showToast(`Bed ${b.id} is available. Click Admit Patient to assign.`);
+      }
+    }
+
+    function showModal() { modalRoot.classList.remove('hidden'); modalRoot.classList.add('flex'); }
+    function hideModal() { modalRoot.classList.add('hidden'); modalRoot.classList.remove('flex'); }
+    function showToast(msg, ms=2500) {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.classList.remove('hidden');
+      setTimeout(()=> t.classList.add('hidden'), ms);
+    }
+
+    // event hooks
+    admitBtn.addEventListener('click', () => { showModal(); });
+    closeModal.addEventListener('click', hideModal);
+    cancelAdmit.addEventListener('click', hideModal);
+
+    // helper to POST with CSRF
+    function postForm(url, data) {
+      const csrftoken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+      return fetch(url, {
+        method: 'POST',
+        headers: { 'X-CSRFToken': csrftoken, 'Accept': 'application/json' },
+        body: data
+      }).then(r => r.json());
+    }
+
+    saveAdmit.addEventListener('click', () => {
+      const form = new FormData(admitForm);
+      postForm("{% url 'admit_api' %}", form)
+        .then(res => {
+          if (res.ok) {
+            // reload beds via API
+            return fetch("{% url 'beds_api' %}").then(r => r.json());
+          } else {
+            showToast(res.message || "Failed to admit");
+          }
+        })
+        .then(data => {
+          if (data && data.beds) {
+            // update local beds and re-render
+            beds.length = 0;
+            data.beds.forEach(x => beds.push(x));
+            renderSummary();
+            renderBedMap(document.getElementById('wardFilter').value);
+            hideModal();
+            showToast("Patient admitted and bed allocated");
+          }
+        }).catch(e => {
+          console.error(e);
+          showToast("Error admitting patient");
+        });
+    });
+
+    document.getElementById('wardFilter').addEventListener('change', (e) => {
+      renderBedMap(e.target.value);
+      // optionally refresh via API with ward filter
+    });
+
+    document.getElementById('searchPatient').addEventListener('input', (e) => {
+      const q = e.target.value.toLowerCase();
+      // call server search
+      fetch("{% url 'search_api' %}?q=" + encodeURIComponent(q) + "&ward=" + document.getElementById('wardFilter').value)
+        .then(r => r.json())
+        .then(data => {
+          if (data && data.beds) {
+            bedMapEl.innerHTML = '';
+            data.beds.forEach(b => bedMapEl.appendChild(bedTile(b)));
+          }
+        });
+    });
+
+    document.getElementById('dischargeBtn').addEventListener('click', () => {
+      if (!selectedBedId) return;
+      const form = new FormData();
+      form.append('bed', selectedBedId);
+      postForm("{% url 'discharge_api' %}", form)
+        .then(res => {
+          if (res.ok) {
+            return fetch("{% url 'beds_api' %}").then(r => r.json());
+          } else {
+            showToast(res.message || "Failed");
+          }
+        }).then(data => {
+          if (data && data.beds) {
+            beds.length = 0; data.beds.forEach(x => beds.push(x));
+            renderSummary(); renderBedMap(document.getElementById('wardFilter').value);
+            detailPanel.classList.add('hidden');
+            showToast('Patient discharged');
+          }
+        });
+    });
+
+    document.getElementById('transferBtn').addEventListener('click', () => {
+      if (!selectedBedId) return;
+      const form = new FormData();
+      form.append('bed', selectedBedId);
+      postForm("{% url 'transfer_api' %}", form)
+        .then(res => {
+          if (res.ok) {
+            return fetch("{% url 'beds_api' %}").then(r => r.json());
+          } else {
+            showToast(res.message || "Failed transfer");
+          }
+        })
+        .then(data => {
+          if (data && data.beds) {
+            beds.length = 0; data.beds.forEach(x => beds.push(x));
+            renderSummary(); renderBedMap(document.getElementById('wardFilter').value);
+            detailPanel.classList.add('hidden');
+            showToast('Patient transferred');
+          }
+        });
+    });
+
+    // populate ward options in filter
+    const wardSelect = document.getElementById('wardFilter');
+    wards.forEach(w => {
+      const opt = document.createElement('option');
+      opt.value = w.id; opt.textContent = w.name;
+      wardSelect.appendChild(opt);
+    });
+
+    // initial render
+    renderSummary(); renderBedMap();
+  </script>
+</body>
+</html>
